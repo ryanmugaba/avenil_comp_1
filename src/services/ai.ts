@@ -8,7 +8,7 @@ export const gemini = ai;
 export const analyzeFoodTexture = async (base64Image: string, requiredLevel: number) => {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview", // Use high-performance multimodal model
+      model: "gemini-2.5-flash",
       contents: [
         {
           parts: [
@@ -42,7 +42,7 @@ Respond with a JSON object:
 export const getCareGuidance = async (query: string, context: any) => {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.5-flash",
       contents: `You are Avenil Clinical Assistant. 
 User query: ${query}
 Patient context: ${JSON.stringify(context)}
@@ -58,7 +58,7 @@ Provide brief, professional, and actionable care guidance based on NDIS standard
 export const summarizeClinicalDocument = async (base64File: string, mimeType: string) => {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.5-flash",
       contents: [
         {
           parts: [
@@ -96,7 +96,7 @@ Respond with a JSON object:
 export const generateProgressNote = async (shiftData: any) => {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-2.5-flash",
       contents: `You are an expert NDIS Documentation Specialist. 
 Generate a professional, audit-ready NDIS progress note based on the following shift data.
 SHIFT DATA:

@@ -151,6 +151,7 @@ import { SignaturePad } from './components/SignaturePad';
 import { Skeleton, DashboardSkeleton } from './components/Skeleton';
 import { SelfieCapture } from './components/SelfieCapture';
 import { AdminSetupChecklist } from './components/AdminSetupChecklist';
+import { SCHADSCalculator } from './components/SCHADSCalculator';
 
 const DEFAULT_ACTIVITIES = [
   'Active and Engaged in Activity',
@@ -244,7 +245,7 @@ export default function App() {
       setMockMode(false);
       setUser(null);
       setUserProfile(null);
-      setCurrentView('home');
+      setCurrentView('care');
       setPasscode('');
       return;
     }
@@ -253,7 +254,7 @@ export default function App() {
     setUserProfile(null);
     setUserRole('Support Worker');
     setIsClockedIn(false);
-    setCurrentView('home');
+    setCurrentView('care');
     setPasscode('');
   };
   
@@ -469,19 +470,19 @@ export default function App() {
   const compileHandover = (): ShiftSummary => {
     const meds = tasks
       .filter(t => t.type === 'medication' && t.status === 'completed')
-      .map(t => `${t.title} (${t.administeredAt || 'Administered'})`);
-    
+      .map(t => `${t.name} (${t.administeredAt || 'Administered'})`);
+
     const bgls = tasks
       .filter(t => t.type === 'bgl' && t.status === 'completed')
-      .map(t => `${t.title}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
+      .map(t => `${t.name}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
 
     const pc = tasks
       .filter(t => t.type === 'personal_care' && t.status === 'completed')
-      .map(t => t.title);
+      .map(t => t.name);
 
     const meals = tasks
       .filter(t => t.type === 'meal' && t.status === 'completed')
-      .map(t => `${t.title}${t.notes ? ` (${t.notes})` : ''}`);
+      .map(t => `${t.name}${t.notes ? ` (${t.notes})` : ''}`);
 
     const startTime = new Date(shiftStart);
     const endTime = new Date(shiftEnd);
@@ -593,7 +594,7 @@ export default function App() {
         type: 'Voice Noted',
         description: text,
         intensity: 'Low',
-        restrictiveUsed: false
+        restrictivePracticeUsed: false
       };
       setBehaviourLogs(prev => [log, ...prev]);
     } else {
@@ -625,7 +626,7 @@ export default function App() {
     setActiveShiftId(null);
     setClockInSelfie(null);
     setClockInLocation(null);
-    setTasks(PARTICIPANTS.find(p => p.id === selectedParticipantId)?.tasks || []);
+    setTasks(participants.find(p => p.id === selectedParticipantId)?.tasks || []);
     setPrnLogs([]);
     setFluidTotal(0);
     setContinenceLogs([]);
@@ -636,9 +637,9 @@ export default function App() {
 
   const handleParticipantChange = (id: string) => {
     setSelectedParticipantId(id);
-    const newParticipant = PARTICIPANTS.find(p => p.id === id);
+    const newParticipant = participants.find(p => p.id === id);
     if (newParticipant) {
-      setTasks(newParticipant.tasks);
+      setTasks(newParticipant.tasks || []);
     }
   };
 
@@ -1049,7 +1050,7 @@ export default function App() {
       userRole={userRole}
       branding={branding}
       onLogout={handleLogout}
-      participants={PARTICIPANTS}
+      participants={participants}
       selectedParticipantId={selectedParticipantId}
       onParticipantChange={handleParticipantChange}
       isClockedIn={isClockedIn}
@@ -1090,8 +1091,8 @@ export default function App() {
         ) : currentView === 'branding' ? (
           <BrandingSettings config={branding} onUpdate={setBranding} />
         ) : currentView === 'admin-portal' ? (
-          <AdminPortalView 
-            participants={PARTICIPANTS}
+          <AdminPortalView
+            participants={participants}
             onAddParticipant={() => alert("Add participant protocol triggered - opening setup wizard...")}
             onManageParticipant={(id) => alert(`Managing participant profile: ${id}`)}
             onAllocateShift={() => alert("Shift allocation interface triggered")}
@@ -1142,8 +1143,10 @@ export default function App() {
             onUpdateParticipant={handleUpdateParticipant}
             onAddParticipant={handleAddParticipant}
           />
+        ) : currentView === 'pay-calculator' ? (
+          <SCHADSCalculator />
         ) : currentView === 'dashboard' ? (
-          <DashboardView 
+          <DashboardView
             onSelectView={setCurrentView} 
             participants={participants}
             branding={branding}
@@ -1488,8 +1491,8 @@ export default function App() {
 
       <AnimatePresence>
         {showIncidentWizard && (
-          <IncidentWizard 
-            participants={PARTICIPANTS}
+          <IncidentWizard
+            participants={participants}
             currentWorker={{ email: user?.email || '', name: user?.displayName || user?.email || 'Unknown Worker' }}
             onClose={() => setShowIncidentWizard(false)}
             onSubmit={async (incident) => {
