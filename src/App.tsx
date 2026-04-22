@@ -85,6 +85,7 @@ import {
 } from './types';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider } from './lib/firebase';
+import { hashPasscode, verifyPasscode } from './lib/passcode';
 import { 
   saveShift, 
   getWorkerShifts, 
@@ -225,6 +226,7 @@ export default function App() {
   const [helpInput, setHelpInput] = useState('');
   const [isAskingHelp, setIsAskingHelp] = useState(false);
   const [isPasscodeVerified, setIsPasscodeVerified] = useState(false);
+  const [isVerifyingPasscode, setIsVerifyingPasscode] = useState(false);
   const [passcode, setPasscode] = useState('');
   
   const [selectedProtocolId, setSelectedProtocolId] = useState<string | null>(null);
@@ -592,14 +594,17 @@ export default function App() {
         id: Math.random().toString(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'Voice Noted',
+        antecedent: '',
         description: text,
+        consequence: '',
+        duration: '',
         intensity: 'Low',
         restrictivePracticeUsed: false
       };
       setBehaviourLogs(prev => [log, ...prev]);
     } else {
       // Add as a general notes or something later, or as a timeline transfer log
-      const log: TransferLog = {
+      const log: TransferEntry = {
         id: Math.random().toString(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'Voice Log',
@@ -799,12 +804,28 @@ export default function App() {
 
   const handleSetPasscode = async (newPasscode: string) => {
     if (!user || !userProfile) return;
-    const updatedProfile = { ...userProfile, passcode: newPasscode };
+    const hash = await hashPasscode(newPasscode);
+    const updatedProfile = { ...userProfile, passcode: hash };
     setUserProfile(updatedProfile);
     if (!mockMode) {
       await saveUserProfile(updatedProfile);
     }
     setIsPasscodeVerified(true);
+  };
+
+  const handleVerifyPasscode = async (entered: string) => {
+    if (!userProfile?.passcode || isVerifyingPasscode) return;
+    setIsVerifyingPasscode(true);
+    try {
+      const valid = await verifyPasscode(entered, userProfile.passcode);
+      if (valid) {
+        setIsPasscodeVerified(true);
+      } else {
+        setPasscode('');
+      }
+    } finally {
+      setIsVerifyingPasscode(false);
+    }
   };
 
   const handleUpdateSettings = async (settings: AppSettings) => {
@@ -986,9 +1007,7 @@ export default function App() {
                 onChange={(e) => {
                   const val = e.target.value.replace(/[^0-9]/g, '');
                   setPasscode(val);
-                  if (val.length === 4 && val === userProfile?.passcode) {
-                    setIsPasscodeVerified(true);
-                  }
+                  if (val.length === 4) handleVerifyPasscode(val);
                 }}
                 className="sr-only"
                 autoFocus
@@ -998,10 +1017,10 @@ export default function App() {
                   <button 
                     key={num}
                     onClick={() => {
-                      if (passcode.length < 4) {
+                      if (passcode.length < 4 && !isVerifyingPasscode) {
                         const newP = passcode + num;
                         setPasscode(newP);
-                        if (newP === userProfile?.passcode && newP.length === 4) setIsPasscodeVerified(true);
+                        if (newP.length === 4) handleVerifyPasscode(newP);
                       }
                     }}
                     className="h-16 w-16 bg-white/5 rounded-2xl flex items-center justify-center text-xl font-black text-white active:bg-white/20 transition-all mx-auto"
@@ -1012,18 +1031,18 @@ export default function App() {
                 <div />
                 <button 
                   onClick={() => {
-                    if (passcode.length < 4) {
+                    if (passcode.length < 4 && !isVerifyingPasscode) {
                       const newP = passcode + '0';
                       setPasscode(newP);
-                      if (newP === userProfile?.passcode && newP.length === 4) setIsPasscodeVerified(true);
+                      if (newP.length === 4) handleVerifyPasscode(newP);
                     }
                   }}
                   className="h-16 w-16 bg-white/5 rounded-2xl flex items-center justify-center text-xl font-black text-white active:bg-white/20 transition-all mx-auto"
                 >
                   0
                 </button>
-                <button 
-                  onClick={() => setPasscode(prev => prev.slice(0, -1))}
+                <button
+                  onClick={() => !isVerifyingPasscode && setPasscode(prev => prev.slice(0, -1))}
                   className="h-16 w-16 bg-red-500/10 rounded-2xl flex items-center justify-center text-red-500 active:bg-red-500/20 transition-all mx-auto"
                 >
                   <X className="w-6 h-6" />
@@ -1031,7 +1050,7 @@ export default function App() {
               </div>
             </div>
           </div>
-          <button 
+          <button
             onClick={handleLogout}
             className="w-full text-white/40 text-xs font-black uppercase tracking-widest py-4 bg-white/5 rounded-2xl border border-white/5"
           >
