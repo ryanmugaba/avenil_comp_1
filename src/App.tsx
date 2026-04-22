@@ -85,6 +85,7 @@ import {
 } from './types';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider } from './lib/firebase';
+import { hashPasscode, verifyPasscode } from './lib/passcode';
 import { 
   saveShift, 
   getWorkerShifts, 
@@ -151,6 +152,7 @@ import { SignaturePad } from './components/SignaturePad';
 import { Skeleton, DashboardSkeleton } from './components/Skeleton';
 import { SelfieCapture } from './components/SelfieCapture';
 import { AdminSetupChecklist } from './components/AdminSetupChecklist';
+import { SCHADSCalculator } from './components/SCHADSCalculator';
 
 const DEFAULT_ACTIVITIES = [
   'Active and Engaged in Activity',
@@ -224,6 +226,7 @@ export default function App() {
   const [helpInput, setHelpInput] = useState('');
   const [isAskingHelp, setIsAskingHelp] = useState(false);
   const [isPasscodeVerified, setIsPasscodeVerified] = useState(false);
+  const [isVerifyingPasscode, setIsVerifyingPasscode] = useState(false);
   const [passcode, setPasscode] = useState('');
   
   const [selectedProtocolId, setSelectedProtocolId] = useState<string | null>(null);
@@ -244,7 +247,7 @@ export default function App() {
       setMockMode(false);
       setUser(null);
       setUserProfile(null);
-      setCurrentView('home');
+      setCurrentView('care');
       setPasscode('');
       return;
     }
@@ -253,7 +256,7 @@ export default function App() {
     setUserProfile(null);
     setUserRole('Support Worker');
     setIsClockedIn(false);
-    setCurrentView('home');
+    setCurrentView('care');
     setPasscode('');
   };
   
@@ -469,19 +472,19 @@ export default function App() {
   const compileHandover = (): ShiftSummary => {
     const meds = tasks
       .filter(t => t.type === 'medication' && t.status === 'completed')
-      .map(t => `${t.title} (${t.administeredAt || 'Administered'})`);
-    
+      .map(t => `${t.name} (${t.administeredAt || 'Administered'})`);
+
     const bgls = tasks
       .filter(t => t.type === 'bgl' && t.status === 'completed')
-      .map(t => `${t.title}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
+      .map(t => `${t.name}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
 
     const pc = tasks
       .filter(t => t.type === 'personal_care' && t.status === 'completed')
-      .map(t => t.title);
+      .map(t => t.name);
 
     const meals = tasks
       .filter(t => t.type === 'meal' && t.status === 'completed')
-      .map(t => `${t.title}${t.notes ? ` (${t.notes})` : ''}`);
+      .map(t => `${t.name}${t.notes ? ` (${t.notes})` : ''}`);
 
     const startTime = new Date(shiftStart);
     const endTime = new Date(shiftEnd);
@@ -591,14 +594,17 @@ export default function App() {
         id: Math.random().toString(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'Voice Noted',
+        antecedent: '',
         description: text,
+        consequence: '',
+        duration: '',
         intensity: 'Low',
-        restrictiveUsed: false
+        restrictivePracticeUsed: false
       };
       setBehaviourLogs(prev => [log, ...prev]);
     } else {
       // Add as a general notes or something later, or as a timeline transfer log
-      const log: TransferLog = {
+      const log: TransferEntry = {
         id: Math.random().toString(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'Voice Log',
@@ -625,7 +631,7 @@ export default function App() {
     setActiveShiftId(null);
     setClockInSelfie(null);
     setClockInLocation(null);
-    setTasks(PARTICIPANTS.find(p => p.id === selectedParticipantId)?.tasks || []);
+    setTasks(participants.find(p => p.id === selectedParticipantId)?.tasks || []);
     setPrnLogs([]);
     setFluidTotal(0);
     setContinenceLogs([]);
@@ -636,9 +642,9 @@ export default function App() {
 
   const handleParticipantChange = (id: string) => {
     setSelectedParticipantId(id);
-    const newParticipant = PARTICIPANTS.find(p => p.id === id);
+    const newParticipant = participants.find(p => p.id === id);
     if (newParticipant) {
-      setTasks(newParticipant.tasks);
+      setTasks(newParticipant.tasks || []);
     }
   };
 
@@ -798,12 +804,28 @@ export default function App() {
 
   const handleSetPasscode = async (newPasscode: string) => {
     if (!user || !userProfile) return;
-    const updatedProfile = { ...userProfile, passcode: newPasscode };
+    const hash = await hashPasscode(newPasscode);
+    const updatedProfile = { ...userProfile, passcode: hash };
     setUserProfile(updatedProfile);
     if (!mockMode) {
       await saveUserProfile(updatedProfile);
     }
     setIsPasscodeVerified(true);
+  };
+
+  const handleVerifyPasscode = async (entered: string) => {
+    if (!userProfile?.passcode || isVerifyingPasscode) return;
+    setIsVerifyingPasscode(true);
+    try {
+      const valid = await verifyPasscode(entered, userProfile.passcode);
+      if (valid) {
+        setIsPasscodeVerified(true);
+      } else {
+        setPasscode('');
+      }
+    } finally {
+      setIsVerifyingPasscode(false);
+    }
   };
 
   const handleUpdateSettings = async (settings: AppSettings) => {
@@ -985,9 +1007,7 @@ export default function App() {
                 onChange={(e) => {
                   const val = e.target.value.replace(/[^0-9]/g, '');
                   setPasscode(val);
-                  if (val.length === 4 && val === userProfile?.passcode) {
-                    setIsPasscodeVerified(true);
-                  }
+                  if (val.length === 4) handleVerifyPasscode(val);
                 }}
                 className="sr-only"
                 autoFocus
@@ -997,10 +1017,10 @@ export default function App() {
                   <button 
                     key={num}
                     onClick={() => {
-                      if (passcode.length < 4) {
+                      if (passcode.length < 4 && !isVerifyingPasscode) {
                         const newP = passcode + num;
                         setPasscode(newP);
-                        if (newP === userProfile?.passcode && newP.length === 4) setIsPasscodeVerified(true);
+                        if (newP.length === 4) handleVerifyPasscode(newP);
                       }
                     }}
                     className="h-16 w-16 bg-white/5 rounded-2xl flex items-center justify-center text-xl font-black text-white active:bg-white/20 transition-all mx-auto"
@@ -1011,18 +1031,18 @@ export default function App() {
                 <div />
                 <button 
                   onClick={() => {
-                    if (passcode.length < 4) {
+                    if (passcode.length < 4 && !isVerifyingPasscode) {
                       const newP = passcode + '0';
                       setPasscode(newP);
-                      if (newP === userProfile?.passcode && newP.length === 4) setIsPasscodeVerified(true);
+                      if (newP.length === 4) handleVerifyPasscode(newP);
                     }
                   }}
                   className="h-16 w-16 bg-white/5 rounded-2xl flex items-center justify-center text-xl font-black text-white active:bg-white/20 transition-all mx-auto"
                 >
                   0
                 </button>
-                <button 
-                  onClick={() => setPasscode(prev => prev.slice(0, -1))}
+                <button
+                  onClick={() => !isVerifyingPasscode && setPasscode(prev => prev.slice(0, -1))}
                   className="h-16 w-16 bg-red-500/10 rounded-2xl flex items-center justify-center text-red-500 active:bg-red-500/20 transition-all mx-auto"
                 >
                   <X className="w-6 h-6" />
@@ -1030,7 +1050,7 @@ export default function App() {
               </div>
             </div>
           </div>
-          <button 
+          <button
             onClick={handleLogout}
             className="w-full text-white/40 text-xs font-black uppercase tracking-widest py-4 bg-white/5 rounded-2xl border border-white/5"
           >
@@ -1049,7 +1069,7 @@ export default function App() {
       userRole={userRole}
       branding={branding}
       onLogout={handleLogout}
-      participants={PARTICIPANTS}
+      participants={participants}
       selectedParticipantId={selectedParticipantId}
       onParticipantChange={handleParticipantChange}
       isClockedIn={isClockedIn}
@@ -1090,8 +1110,8 @@ export default function App() {
         ) : currentView === 'branding' ? (
           <BrandingSettings config={branding} onUpdate={setBranding} />
         ) : currentView === 'admin-portal' ? (
-          <AdminPortalView 
-            participants={PARTICIPANTS}
+          <AdminPortalView
+            participants={participants}
             onAddParticipant={() => alert("Add participant protocol triggered - opening setup wizard...")}
             onManageParticipant={(id) => alert(`Managing participant profile: ${id}`)}
             onAllocateShift={() => alert("Shift allocation interface triggered")}
@@ -1142,8 +1162,10 @@ export default function App() {
             onUpdateParticipant={handleUpdateParticipant}
             onAddParticipant={handleAddParticipant}
           />
+        ) : currentView === 'pay-calculator' ? (
+          <SCHADSCalculator />
         ) : currentView === 'dashboard' ? (
-          <DashboardView 
+          <DashboardView
             onSelectView={setCurrentView} 
             participants={participants}
             branding={branding}
@@ -1488,8 +1510,8 @@ export default function App() {
 
       <AnimatePresence>
         {showIncidentWizard && (
-          <IncidentWizard 
-            participants={PARTICIPANTS}
+          <IncidentWizard
+            participants={participants}
             currentWorker={{ email: user?.email || '', name: user?.displayName || user?.email || 'Unknown Worker' }}
             onClose={() => setShowIncidentWizard(false)}
             onSubmit={async (incident) => {
