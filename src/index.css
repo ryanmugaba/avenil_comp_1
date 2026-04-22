@@ -1,0 +1,167 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", sans-serif;
+  
+  --color-navy: #0F172A;
+  --color-navy-light: #1E293B;
+  --color-gold: #FBBD23;
+  --color-gold-hover: #EAB308;
+  --color-gold-shimmer: #FDE047;
+  --color-app-bg: #F1F5F9;
+  
+  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-pulse-fast: pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-shimmer: shimmer 2.5s linear infinite;
+
+  --shadow-premium: 0 8px 30px rgb(0 0 0 / 0.04);
+  --shadow-premium-hover: 0 20px 40px rgb(0 0 0 / 0.08);
+  --radius-premium: 1rem;
+}
+
+[data-theme='dark'] {
+  --color-app-bg: #0F172A;
+  --color-navy: #F8FAFC;
+  --color-navy-light: #F1F5F9;
+}
+
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@layer base {
+  body {
+    @apply bg-navy text-navy antialiased transition-colors duration-300 min-h-screen flex justify-center overflow-x-hidden;
+    font-size: 16px;
+  }
+
+  #root {
+    @apply w-full flex justify-center;
+  }
+
+  /* Force all body text to be at least 16px */
+  p, span, div, input, select, textarea, button {
+    @apply text-base;
+  }
+}
+
+.app-container {
+  @apply w-full bg-app-bg min-h-screen flex flex-col relative shadow-[0_0_100px_rgba(0,0,0,0.5)];
+  max-width: 500px;
+}
+
+/* Mobile-first buttons */
+button, .tap-target {
+  @apply min-h-[48px] flex items-center justify-center cursor-pointer select-none active:opacity-70 transition-all;
+}
+
+/* Modal dark theme fix */
+.modal-dark {
+  @apply bg-navy text-white min-h-screen flex flex-col;
+}
+
+.modal-dark .large-input {
+  @apply bg-white/5 border-white/10 text-white focus:bg-white/10;
+}
+
+/* Timer styles */
+.timer-pill {
+  @apply flex items-center gap-2 bg-gold/10 border border-gold/20 px-3 py-1 rounded-full text-gold font-mono text-xs font-bold shadow-lg shadow-gold/5;
+}
+
+/* PRN Scroll fix */
+.scroll-container {
+  @apply flex-1 overflow-y-auto overflow-x-hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Bottom Nav spacing helper */
+.pb-nav {
+  @apply pb-[100px];
+}
+
+/* Bottom Sheet */
+.bottom-sheet {
+  @apply fixed inset-0 z-[1000] flex flex-col justify-end pointer-events-none;
+}
+
+.bottom-sheet-content {
+  @apply bg-white rounded-t-[2.5rem] p-8 shadow-2xl pointer-events-auto max-h-[90vh] overflow-y-auto w-full mx-auto relative border-t-4 border-gold/10;
+  max-width: 500px;
+}
+
+.bottom-sheet-overlay {
+  @apply absolute inset-0 bg-navy/60 backdrop-blur-sm pointer-events-auto;
+}
+
+/* Large Inputs */
+.large-input {
+  @apply w-full h-[56px] px-6 bg-white border border-navy/5 rounded-2xl text-lg font-bold outline-none focus:ring-4 focus:ring-gold/20 transition-all;
+}
+
+.sticky-top-bar {
+  @apply sticky top-0 left-0 right-0 z-[50] bg-navy text-white px-6 py-4 shadow-xl border-b border-white/5;
+}
+
+.glass {
+  @apply bg-white/70 backdrop-blur-xl border border-white/20;
+}
+
+.glass-dark {
+  @apply bg-navy/80 backdrop-blur-xl border border-white/10;
+}
+
+.gradient-navy {
+  background: linear-gradient(135deg, #1B2A4A 0%, #2A3B5F 100%);
+}
+
+.gradient-gold {
+  background: linear-gradient(135deg, #C5A55A 0%, #D4B66B 100%);
+}
+
+.shimmer-gold {
+  @apply relative overflow-hidden;
+}
+
+.shimmer-gold::after {
+  content: '';
+  @apply absolute inset-0 -translate-x-full;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+  animation: shimmer 2.5s infinite;
+}
+
+.pulse-green {
+  @apply animate-pulse-slow bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.3)];
+}
+
+.pulse-red {
+  @apply animate-pulse-fast bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.5)];
+}
+
+.premium-card {
+  @apply bg-white/80 backdrop-blur-md rounded-premium border border-navy/5 shadow-premium hover:shadow-premium-hover transition-all duration-500;
+}
+
+.skeleton {
+  @apply bg-gray-200 animate-pulse rounded;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-gray-300/50 rounded-full border-4 border-transparent bg-clip-padding hover:bg-gray-400/50;
+}
+
+.timeline-line {
+  @apply absolute left-6 top-0 bottom-0 w-0.5 bg-gray-200 -z-0;
+}

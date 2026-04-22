@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "Worker": {
+      "title": "Worker Profile",
+      "description": "User profile for the support worker",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" }
+      },
+      "required": ["uid", "name", "email"]
+    },
+    "Shift": {
+      "title": "Shift Record",
+      "description": "Full record of a completed care shift",
+      "type": "object",
+      "properties": {
+        "workerUid": { "type": "string" },
+        "workerName": { "type": "string" },
+        "participantId": { "type": "string" },
+        "participantName": { "type": "string" },
+        "date": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "totalHours": { "type": "number" },
+        "meds": { "type": "array", "items": { "type": "string" } },
+        "bgls": { "type": "array", "items": { "type": "string" } },
+        "nutrition": {
+          "type": "object",
+          "properties": {
+            "meals": { "type": "array", "items": { "type": "string" } },
+            "fluids": { "type": "number" }
+          }
+        },
+        "personalCare": { "type": "array", "items": { "type": "string" } },
+        "continence": { "type": "array", "items": { "type": "object" } },
+        "behaviours": { "type": "array", "items": { "type": "object" } },
+        "transfers": { "type": "array", "items": { "type": "object" } },
+        "hourlyActivityLog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "hour": { "type": "string" },
+              "activity": { "type": "string" }
+            }
+          }
+        },
+        "generalNotes": { "type": "string" },
+        "noteCompleted": { "type": "boolean" },
+        "handoverCompleted": { "type": "boolean" },
+        "medicationAccuracy": { "type": "number" },
+        "iddsiVerified": { "type": "boolean" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workerUid", "participantId", "date", "timestamp"]
+    },
+    "Incident": {
+      "title": "Incident Report",
+      "description": "Guided incident report logs",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "isReportable": { "type": "boolean" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "participantId": { "type": "string" },
+        "participantName": { "type": "string" },
+        "staffInvolved": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": "string" },
+        "immediateActions": { "type": "string" },
+        "injuries": { "type": "string" },
+        "witnesses": { "type": "string" },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "reportedAt": { "type": "string", "format": "date-time" },
+        "reportedBy": { "type": "string" },
+        "status": { "type": "string", "enum": ["Submitted", "Under Review", "Resolved"] }
+      }
+    },
+    "StaffMember": {
+      "title": "Staff Member",
+      "description": "Pre-defined staff access and roles",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["Support Worker", "Team Leader", "Admin"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role"]
+    },
+    "RosterEntry": {
+      "title": "Roster Assignment",
+      "description": "Worker assignment to participant",
+      "type": "object",
+      "properties": {
+        "workerEmail": { "type": "string" },
+        "workerName": { "type": "string" },
+        "participantId": { "type": "string" },
+        "participantName": { "type": "string" },
+        "date": { "type": "string" },
+        "shiftType": { "type": "string" }
+      },
+      "required": ["workerEmail", "participantId", "date"]
+    },
+    "Branding": {
+      "title": "Provider Branding",
+      "description": "Custom identity settings for the provider",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "primaryColor": { "type": "string" },
+        "secondaryColor": { "type": "string" },
+        "useCustomBranding": { "type": "boolean" },
+        "tier": { "type": "string" },
+        "features": {
+          "type": "object",
+          "properties": {
+            "payCalculator": { "type": "boolean" },
+            "providerDirectory": { "type": "boolean" },
+            "participantMatching": { "type": "boolean" },
+            "multiProviderCollaboration": { "type": "boolean" },
+            "benchmarkingAnalytics": { "type": "boolean" },
+            "activityOptions": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "NewsCache": {
+      "title": "News Cache",
+      "description": "Cached AI-generated news items",
+      "type": "object",
+      "properties": {
+        "items": { 
+          "type": "array", 
+          "items": { 
+            "type": "object",
+            "properties": {
+              "headline": { "type": "string" },
+              "date": { "type": "string" },
+              "source": { "type": "string" },
+              "summary": { "type": "string" },
+              "impact": { "type": "string" }
+            }
+          }
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "App Settings",
+      "description": "Individual user application preferences",
+      "type": "object",
+      "properties": {
+        "notifications": { "type": "boolean" },
+        "theme": { "type": "string" },
+        "biometricAuth": { "type": "boolean" },
+        "language": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "Worker",
+      "description": "User profiles"
+    },
+    "/user_settings/{uid}": {
+      "schema": "AppSettings",
+      "description": "User specific app settings"
+    },
+    "/shifts/{shiftId}": {
+      "schema": "Shift",
+      "description": "Historical shift logs"
+    },
+    "/staff/{email}": {
+      "schema": "StaffMember",
+      "description": "Staff access registry"
+    },
+    "/roster/{rosterId}": {
+      "schema": "RosterEntry",
+      "description": "Worker assignments"
+    },
+    "/settings/{settingId}": {
+      "schema": "Branding",
+      "description": "Global application settings"
+    },
+    "/news_cache/{id}": {
+      "schema": "NewsCache",
+      "description": "AI news cache"
+    },
+    "/incidents/{incidentId}": {
+      "schema": "Incident",
+      "description": "Incident reports"
+    }
+  }
+}

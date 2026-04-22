@@ -1,0 +1,6 @@
+{
+  "name": "Avenil",
+  "description": "Care, logged. Avenil replaces your entire paper binder with one app. Built by a support worker for support workers.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": []
+}

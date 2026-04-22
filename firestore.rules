@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 0.1 Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Auth tokens never contain custom claims in this setup
+    function getStaffRole() {
+      let staffPath = /databases/$(database)/documents/staff/$(request.auth.token.email);
+      return exists(staffPath) ? get(staffPath).data.role : 'Support Worker';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (request.auth.token.email == 'ryan.mugaba1@gmail.com' || getStaffRole() == 'Admin');
+    }
+
+    function isTeamLeader() {
+      return isSignedIn() && (isAdmin() || getStaffRole() == 'Team Leader');
+    }
+
+    // 1. Staff access registry
+    match /staff/{email} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 2. Roster assignments
+    match /roster/{rosterId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 3. Global settings (branding)
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 4. News Cache
+    match /news_cache/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeamLeader();
+    }
+
+    // 5. User profiles & Private Settings
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if isOwner(uid) && isValidProfile(incoming());
+      
+      function isValidProfile(data) {
+        // Only validate if data exists (request.resource is not null for writes)
+        return request.resource == null || (
+          data.keys().hasAll(['uid', 'fullName', 'email']) &&
+          data.uid == request.auth.uid &&
+          data.email == request.auth.token.email &&
+          data.fullName is string && data.fullName.size() <= 100
+        );
+      }
+    }
+
+    match /user_settings/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+    
+    match /active_shifts/{workerUid} {
+      allow read, write: if isOwner(workerUid);
+    }
+
+    // 6. Incidents
+    match /incidents/{incidentId} {
+      allow read: if isSignedIn() && (isTeamLeader() || isAdmin());
+      allow create: if isSignedIn() && isValidIncident(incoming());
+      allow update, delete: if isTeamLeader();
+
+      function isValidIncident(data) {
+        return data.keys().hasAll(['category', 'isReportable', 'reportedAt', 'status']) &&
+               data.category is string &&
+               data.isReportable is bool &&
+               data.status in ['Submitted', 'Under Review', 'Resolved'] &&
+               data.reportedAt is string && data.reportedAt.size() <= 64;
+      }
+    }
+
+    // 7. Shifts
+    match /shifts/{shiftId} {
+      allow create: if isSignedIn() && isValidShift(incoming());
+      allow update: if isSignedIn() && (existing().workerUid == request.auth.uid || isTeamLeader());
+      allow get, list: if isSignedIn() && (resource.data.workerUid == request.auth.uid || isTeamLeader());
+
+      function isValidShift(data) {
+        return data.keys().hasAll(['workerUid', 'participantId', 'date', 'timestamp']) &&
+               data.workerUid == request.auth.uid &&
+               data.participantId is string && data.participantId.size() <= 100 &&
+               data.date is string && data.date.size() <= 20;
+      }
+    }
+
+    // 8. Participants
+    match /participants/{participantId} {
+      allow read: if isSignedIn();
+      allow write: if isTeamLeader() || isAdmin();
+    }
+  }
+}
