@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Newspaper, 
@@ -14,7 +14,6 @@ import {
   Sparkles,
   Loader2
 } from 'lucide-react';
-import { GoogleGenAI, Type } from "@google/genai";
 import { saveNewsCache, getNewsCache } from '../services/db';
 import { NewsItem, NewsCache, AINewsItem } from '../types';
 
@@ -26,9 +25,6 @@ export function NewsView() {
   
   const [filter, setFilter] = useState<'All' | 'NDIA' | 'NDIS Commission' | 'Federal Government' | 'Industry'>('All');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Initialize Gemini
-  const ai = useMemo(() => new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }), []);
 
   useEffect(() => {
     loadNews();
@@ -73,40 +69,20 @@ export function NewsView() {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: "Search for the latest NDIS policy changes, NDIA announcements, NDIS Commission updates, NDIS pricing reviews, and Australian disability services regulatory news from the past 7 days. Return exactly 5 news items.",
-        config: {
-          systemInstruction: "You are a professional NDIS compliance researcher. Search for the latest news and format your response as a JSON array of news items.",
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                headline: { type: Type.STRING },
-                date: { type: Type.STRING },
-                source: { type: Type.STRING },
-                summary: { type: Type.STRING },
-                impact: { type: Type.STRING, description: "What this means for NDIS providers specifically." }
-              },
-              required: ["headline", "date", "source", "summary", "impact"]
-            }
-          },
-          tools: [{ googleSearch: {} }]
-        }
-      });
+      const res = await fetch('/api/gemini/fetch-news', { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as any).error || 'News fetch failed');
+      }
+      const { items: scrapedItems }: { items: AINewsItem[] } = await res.json();
 
-      const rawJson = response.text;
-      const scrapedItems: AINewsItem[] = JSON.parse(rawJson);
-      
       const newCache: NewsCache = {
         items: scrapedItems,
         updatedAt: new Date().toISOString()
       };
 
       await saveNewsCache(newCache);
-      
+
       const items = scrapedItems.map((item, idx) => ({
         id: `ai-${Date.now()}-${idx}`,
         headline: item.headline,

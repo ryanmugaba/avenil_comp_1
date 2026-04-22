@@ -1,3 +1,5 @@
+import 'dotenv/config';
+import { GoogleGenAI, Type } from "@google/genai";
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -9,7 +11,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '25mb' }));
 
   // OpenAI Progress Note Generation Endpoint
   app.post("/api/generate-progress-note", async (req, res) => {
@@ -152,6 +154,175 @@ async function startServer() {
       res.json({ result: data.choices[0].message.content });
     } catch (error) {
       res.status(500).json({ error: "Internal server error during meal analysis." });
+    }
+  });
+
+  // Gemini client — instantiated lazily so a missing key only errors on use
+  let geminiClient: GoogleGenAI | null = null;
+  function getGemini(): GoogleGenAI {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error("GEMINI_API_KEY is not configured.");
+    }
+    if (!geminiClient) {
+      geminiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    }
+    return geminiClient;
+  }
+
+  // Gemini: IDDSI Food Texture Analysis
+  app.post("/api/gemini/analyze-food-texture", async (req, res) => {
+    const { image, requiredLevel } = req.body;
+    try {
+      const ai = getGemini();
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            parts: [
+              {
+                text: `You are an IDDSI (International Dysphagia Diet Standardisation Initiative) specialist.
+Analyze the food in this image.
+Required Level: ${requiredLevel}.
+Evaluate if the texture matches the required Level.
+Respond with a JSON object:
+{
+  "detectedLevel": number,
+  "isCompliant": boolean,
+  "confidence": number (0-1),
+  "explanation": "Brief clinical explanation of the texture and why it matches or fails the Level ${requiredLevel} standard."
+}`,
+              },
+              { inlineData: { mimeType: "image/jpeg", data: image } },
+            ],
+          },
+        ],
+        config: { responseMimeType: "application/json" },
+      });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      console.error("Gemini IDDSI analysis failed:", error);
+      res.status(500).json({ error: error.message || "Failed to analyse food texture." });
+    }
+  });
+
+  // Gemini: Care Guidance
+  app.post("/api/gemini/care-guidance", async (req, res) => {
+    const { query, context } = req.body;
+    try {
+      const ai = getGemini();
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: `You are Avenil Clinical Assistant.
+User query: ${query}
+Patient context: ${JSON.stringify(context)}
+Provide brief, professional, and actionable care guidance based on NDIS standards and best practices.`,
+      });
+      res.json({ guidance: response.text });
+    } catch (error: any) {
+      console.error("Gemini care guidance failed:", error);
+      res.status(500).json({ error: error.message || "Failed to get care guidance." });
+    }
+  });
+
+  // Gemini: Clinical Document Summarisation
+  app.post("/api/gemini/summarize-document", async (req, res) => {
+    const { file, mimeType } = req.body;
+    try {
+      const ai = getGemini();
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            parts: [
+              {
+                text: `Analyze this clinical document (BSP, Medication Chart, or Care Plan).
+Extract key information relevant for a Support Worker's shift.
+Provide a summary including:
+1. Participant's primary needs.
+2. Critical medication times and doses.
+3. Behaviour support triggers and strategies.
+4. Meal preparation and IDDSI requirements.
+
+Respond with a JSON object:
+{
+  "summary": string,
+  "medications": [{ "name": string, "time": string, "dose": string }],
+  "behaviours": [{ "trigger": string, "strategy": string }],
+  "dietary": { "iddsiLevel": string, "notes": string }
+}`,
+              },
+              { inlineData: { mimeType, data: file } },
+            ],
+          },
+        ],
+        config: { responseMimeType: "application/json" },
+      });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      console.error("Gemini document summary failed:", error);
+      res.status(500).json({ error: error.message || "Failed to summarise document." });
+    }
+  });
+
+  // Gemini: Progress Note Generation
+  app.post("/api/gemini/generate-progress-note", async (req, res) => {
+    const { shiftData } = req.body;
+    try {
+      const ai = getGemini();
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: `You are an expert NDIS Documentation Specialist.
+Generate a professional, audit-ready NDIS progress note based on the following shift data.
+SHIFT DATA:
+${JSON.stringify(shiftData, null, 2)}
+
+Requirements:
+1. Use strengths-based, professional language.
+2. Structure with headings: Goals Addressed, Progress Observed, and Clinical Notes.
+3. Reference specific tasks completed (medications, meals, etc).
+4. Be concise but detailed enough for an audit trail.`,
+      });
+      res.json({ note: response.text });
+    } catch (error: any) {
+      console.error("Gemini progress note generation failed:", error);
+      res.status(500).json({ error: error.message || "Failed to generate progress note." });
+    }
+  });
+
+  // Gemini: NDIS News Feed with Google Search grounding
+  app.post("/api/gemini/fetch-news", async (req, res) => {
+    try {
+      const ai = getGemini();
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents:
+          "Search for the latest NDIS policy changes, NDIA announcements, NDIS Commission updates, NDIS pricing reviews, and Australian disability services regulatory news from the past 7 days. Return exactly 5 news items.",
+        config: {
+          systemInstruction:
+            "You are a professional NDIS compliance researcher. Search for the latest news and format your response as a JSON array of news items.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                headline: { type: Type.STRING },
+                date: { type: Type.STRING },
+                source: { type: Type.STRING },
+                summary: { type: Type.STRING },
+                impact: { type: Type.STRING },
+              },
+              required: ["headline", "date", "source", "summary", "impact"],
+            },
+          },
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      const items = JSON.parse(response.text || "[]");
+      res.json({ items });
+    } catch (error: any) {
+      console.error("Gemini news fetch failed:", error);
+      res.status(500).json({ error: error.message || "Failed to fetch news." });
     }
   });
 
