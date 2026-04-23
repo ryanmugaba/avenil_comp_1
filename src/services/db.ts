@@ -12,6 +12,14 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { ShiftSummary, BrandingConfig, NewsCache, Incident, ParticipantGoal, UserProfile, AppSettings, Participant, RosterEntry } from '../types';
+import {
+  buildComplianceSnapshot,
+  buildSixMonthTrend,
+  detectAnomalies,
+  evaluateSetupChecklist,
+  extractBglValues,
+  toDate,
+} from './logic';
 
 // Recursively remove undefined values from an object
 const sanitizeData = (data: any): any => {
@@ -26,6 +34,13 @@ const sanitizeData = (data: any): any => {
     );
   }
   return data;
+};
+
+const generateId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return Math.random().toString(36).slice(2, 11);
 };
 
 export const saveShift = async (workerUid: string, participantId: string, participantName: string, summary: ShiftSummary) => {
@@ -54,7 +69,15 @@ export const saveShift = async (workerUid: string, participantId: string, partic
   }
 };
 
-export const startActiveShift = async (workerUid: string, workerName: string, participantId: string, participantName: string, location?: any, selfie?: string) => {
+export const startActiveShift = async (
+  workerUid: string,
+  workerName: string,
+  participantId: string,
+  participantName: string,
+  initialTasks: ShiftSummary['tasks'] = [],
+  location?: any,
+  selfie?: string
+) => {
   try {
     const shiftData = sanitizeData({
       workerUid,
@@ -67,6 +90,8 @@ export const startActiveShift = async (workerUid: string, workerName: string, pa
       clockInLocation: location,
       clockInSelfie: selfie,
       timestamp: serverTimestamp(),
+      tasks: initialTasks,
+      prnLogs: [],
       meds: [],
       bgls: [],
       nutrition: { meals: [], fluids: 0 },
@@ -143,7 +168,7 @@ export const getParticipants = async () => {
 export const saveParticipant = async (participant: Partial<Participant>) => {
   try {
     if (!participant.id) {
-      const docRef = await addDoc(collection(db, 'participants'), sanitizeData({ ...participant, id: Math.random().toString(36).substr(2, 9) }));
+      const docRef = await addDoc(collection(db, 'participants'), sanitizeData({ ...participant, id: generateId() }));
       return docRef.id;
     }
     await setDoc(doc(db, 'participants', participant.id), sanitizeData(participant), { merge: true });
@@ -294,48 +319,66 @@ export const getAllIncidents = async () => {
 
 export const getProviderAnalytics = async () => {
   try {
-    const shiftsSnapshot = await getDocs(collection(db, 'shifts'));
-    const incidentsSnapshot = await getDocs(collection(db, 'incidents'));
-    
-    const shifts = shiftsSnapshot.docs.map(doc => doc.data());
-    const incidents = incidentsSnapshot.docs.map(doc => doc.data());
-    
-    const totalShifts = shifts.length;
-    if (totalShifts === 0) return null;
+    const [shiftsSnapshot, incidentsSnapshot] = await Promise.all([
+      getDocs(collection(db, 'shifts')),
+      getDocs(collection(db, 'incidents')),
+    ]);
 
-    const noteCount = shifts.filter(s => s.noteCompleted || (s.generalNotes && s.generalNotes.trim().length > 0)).length;
-    const handoverCount = shifts.filter(s => s.handoverCompleted !== false).length; // Assume completed if not explicitly false for old records
-    const medAccuracySum = shifts.reduce((acc, s) => acc + (s.medicationAccuracy || 98), 0);
-    const iddsiCount = shifts.filter(s => s.iddsiVerified || s.nutrition?.meals?.length > 0).length;
+    const shifts = shiftsSnapshot.docs.map((snapshot) => snapshot.data() as any);
+    const incidents = incidentsSnapshot.docs.map((snapshot) => snapshot.data() as any);
+    if (shifts.length === 0) return null;
 
-    // Incident resolution
-    const resolvedIncidents = incidents.filter(i => i.status === 'Resolved' && i.resolvedAt);
-    const totalResolutionTime = resolvedIncidents.reduce((acc, i) => {
-      const report = new Date(i.reportedAt).getTime();
-      const resolve = new Date(i.resolvedAt).getTime();
-      return acc + (resolve - report);
-    }, 0);
-    const avgResolutionDays = resolvedIncidents.length > 0 
-      ? (totalResolutionTime / resolvedIncidents.length) / (1000 * 60 * 60 * 24)
-      : 3.5; // Default if no incidents
+    const noteCompletion =
+      (shifts.filter((shift) => shift.noteCompleted || (shift.generalNotes || '').trim().length >= 20).length /
+        shifts.length) *
+      100;
+    const handoverCompletion =
+      (shifts.filter((shift) => shift.handoverCompleted !== false).length / shifts.length) * 100;
 
-    // 6-month trend (simulated for now based on current data)
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
-    const trend = months.map((m, i) => ({
-      month: m,
-      score: 85 + (Math.random() * 10) // Mock trend
-    }));
+    const medicationTasks = shifts.flatMap((shift) =>
+      Array.isArray(shift.tasks) ? shift.tasks.filter((task: any) => task.type === 'medication') : []
+    );
+    const medAccuracy =
+      medicationTasks.length > 0
+        ? (medicationTasks.filter((task: any) => task.status === 'completed').length / medicationTasks.length) * 100
+        : 100;
+
+    const mealTasks = shifts.flatMap((shift) =>
+      Array.isArray(shift.tasks) ? shift.tasks.filter((task: any) => task.type === 'meal') : []
+    );
+    const iddsiCompliance =
+      mealTasks.length > 0
+        ? (mealTasks.filter((task: any) => Boolean(task.mealScanPhoto || task.mealScanResult)).length /
+            mealTasks.length) *
+          100
+        : 0;
+
+    const resolvedIncidents = incidents.filter((incident) => incident.status === 'Resolved' && incident.resolvedAt);
+    const incidentResolutionDays =
+      resolvedIncidents.length > 0
+        ? resolvedIncidents.reduce((acc, incident) => {
+            const report = toDate(incident.reportedAt)?.getTime() || 0;
+            const resolved = toDate(incident.resolvedAt)?.getTime() || report;
+            return acc + Math.max(0, resolved - report);
+          }, 0) /
+          resolvedIncidents.length /
+          (1000 * 60 * 60 * 24)
+        : 0;
+
+    const anomalies = detectAnomalies(shifts as any[]);
+    const trend = buildSixMonthTrend(shifts as any[]);
 
     return {
-      noteCompletion: (noteCount / totalShifts) * 100,
-      handoverCompletion: (handoverCount / totalShifts) * 100,
-      medAccuracy: medAccuracySum / totalShifts,
-      iddsiCompliance: (iddsiCount / totalShifts) * 100,
-      incidentResolutionDays: avgResolutionDays,
-      trend
+      noteCompletion,
+      handoverCompletion,
+      medAccuracy,
+      iddsiCompliance,
+      incidentResolutionDays,
+      trend,
+      anomalies,
     };
   } catch (error) {
-    console.error("Error getting analytics: ", error);
+    console.error('Error getting analytics: ', error);
     return null;
   }
 };
@@ -350,54 +393,58 @@ export const getParticipantGoalProgress = async (participantId: string, goals: P
     const querySnapshot = await getDocs(q);
     const shifts = querySnapshot.docs.map(doc => doc.data());
 
-    return goals.map(goal => {
+    return goals.map((goal) => {
       let currentProgress = 0;
-      let trendValue = 0; // -1 declining, 0 stable, 1 improving
+      let trendValue = 0;
 
       if (goal.type === 'community') {
-        // Count shifts with community markers in generalNotes or tasks
-        const communityShifts = shifts.filter(s => 
-          (s.generalNotes?.toLowerCase().includes('community') || 
-           s.generalNotes?.toLowerCase().includes('outing') ||
-           s.generalNotes?.toLowerCase().includes('walk'))
-        );
-        currentProgress = (communityShifts.length / (goal.targetValue * 4)) * 100; // Monthly target
-        trendValue = communityShifts.length > goal.targetValue ? 1 : 0;
-      } else if (goal.type === 'meal_prep') {
-        const prepShifts = shifts.filter(s => 
-          (s.generalNotes?.toLowerCase().includes('prepared') || 
-           s.generalNotes?.toLowerCase().includes('cooked') ||
-           s.generalNotes?.toLowerCase().includes('helped'))
-        );
-        currentProgress = (prepShifts.length / (goal.targetValue * 4)) * 100;
-        trendValue = prepShifts.length > (goal.targetValue / 2) ? 1 : 0;
-      } else if (goal.type === 'health') {
-        const allBgls: number[] = [];
-        shifts.forEach(s => {
-          if (Array.isArray(s.bgls)) {
-            s.bgls.forEach((b: string) => {
-              const match = b.match(/(\d+(\.\d+)?)\s*mmol/);
-              if (match) allBgls.push(parseFloat(match[1]));
-            });
-          }
+        const communityShifts = shifts.filter((shift: any) => {
+          const notes = String(shift.generalNotes || '').toLowerCase();
+          const tasks = Array.isArray(shift.tasks) ? shift.tasks : [];
+          const taskMatch = tasks.some((task: any) =>
+            String(task.name || '').toLowerCase().includes('community')
+          );
+          return (
+            notes.includes('community') ||
+            notes.includes('outing') ||
+            notes.includes('walk') ||
+            taskMatch
+          );
         });
-        
-        if (allBgls.length > 0) {
-          const avg = allBgls.reduce((a, b) => a + b, 0) / allBgls.length;
-          // Target 4-7 mmol/L
-          const inRange = allBgls.filter(v => v >= 4 && v <= 7).length;
-          currentProgress = (inRange / allBgls.length) * 100;
-          trendValue = avg > 4 && avg < 8 ? 1 : -1;
-        } else {
-          currentProgress = 0;
-          trendValue = 0;
+
+        currentProgress = (communityShifts.length / Math.max(goal.targetValue * 4, 1)) * 100;
+        trendValue = communityShifts.length >= goal.targetValue ? 1 : 0;
+      } else if (goal.type === 'meal_prep') {
+        const prepShifts = shifts.filter((shift: any) => {
+          const notes = String(shift.generalNotes || '').toLowerCase();
+          const tasks = Array.isArray(shift.tasks) ? shift.tasks : [];
+          const taskMatch = tasks.some((task: any) =>
+            String(task.name || '').toLowerCase().includes('meal')
+          );
+          return (
+            notes.includes('prepared') ||
+            notes.includes('cooked') ||
+            notes.includes('meal') ||
+            taskMatch
+          );
+        });
+
+        currentProgress = (prepShifts.length / Math.max(goal.targetValue * 4, 1)) * 100;
+        trendValue = prepShifts.length >= Math.max(goal.targetValue / 2, 1) ? 1 : 0;
+      } else if (goal.type === 'health') {
+        const values = extractBglValues(shifts as any[]);
+        if (values.length > 0) {
+          const inRange = values.filter((value) => value >= 4 && value <= 7).length;
+          const average = values.reduce((acc, value) => acc + value, 0) / values.length;
+          currentProgress = (inRange / values.length) * 100;
+          trendValue = average > 4 && average < 8 ? 1 : -1;
         }
       }
 
       return {
         ...goal,
         currentProgress: Math.min(100, Math.round(currentProgress)),
-        trend: trendValue >= 1 ? 'improving' : trendValue <= -1 ? 'declining' : 'stable'
+        trend: trendValue >= 1 ? 'improving' : trendValue <= -1 ? 'declining' : 'stable',
       };
     });
   } catch (error) {
@@ -409,7 +456,7 @@ export const getParticipantGoalProgress = async (participantId: string, goals: P
 export const getWorkerStats = async () => {
   try {
     const querySnapshot = await getDocs(collection(db, 'shifts'));
-    const shifts = querySnapshot.docs.map(doc => doc.data());
+    const shifts = querySnapshot.docs.map(doc => doc.data() as any);
     
     const stats: Record<string, { weekly: number, monthly: number, workerName: string }> = {};
     const now = new Date();
@@ -419,8 +466,15 @@ export const getWorkerStats = async () => {
     shifts.forEach(shift => {
       const workerId = shift.workerUid;
       const workerName = shift.workerName || 'Unknown';
-      const hours = shift.totalHours || 0;
-      const shiftDate = new Date(shift.date);
+      const start = toDate(shift.startTime);
+      const end = toDate(shift.endTime);
+      const loggedHours = Number(shift.totalHours || 0);
+      const derivedHours =
+        start && end ? Math.max(0, (end.getTime() - start.getTime()) / (1000 * 60 * 60)) : loggedHours;
+      const hours = Number.isFinite(derivedHours) ? derivedHours : 0;
+      const shiftDate = toDate(shift.date) || end || start || toDate(shift.completedAt);
+
+      if (!workerId || !shiftDate) return;
 
       if (!stats[workerId]) {
         stats[workerId] = { weekly: 0, monthly: 0, workerName };
@@ -440,6 +494,60 @@ export const getWorkerStats = async () => {
     }));
   } catch (error) {
     console.error("Error getting worker stats: ", error);
+    return [];
+  }
+};
+
+export const getComplianceSnapshot = async (participants: Participant[], branding: BrandingConfig | null) => {
+  try {
+    const [shiftsSnapshot, incidentsSnapshot, staffSnapshot, rosterSnapshot] = await Promise.all([
+      getDocs(collection(db, 'shifts')),
+      getDocs(collection(db, 'incidents')),
+      getDocs(collection(db, 'staff')),
+      getDocs(collection(db, 'roster')),
+    ]);
+
+    const shifts = shiftsSnapshot.docs.map((snapshot) => snapshot.data());
+    const incidents = incidentsSnapshot.docs.map((snapshot) => snapshot.data());
+    const staff = staffSnapshot.docs.map((snapshot) => snapshot.data());
+    const rosterCount = rosterSnapshot.docs.length;
+
+    const snapshot = buildComplianceSnapshot(shifts as any[], incidents as any[], staff as any[], participants);
+    const setup = evaluateSetupChecklist(participants, branding, staff.length, rosterCount);
+
+    return { ...snapshot, setup };
+  } catch (error) {
+    console.error('Error generating compliance snapshot: ', error);
+    return null;
+  }
+};
+
+export const getSetupChecklistStatus = async (participants: Participant[], branding: BrandingConfig | null) => {
+  try {
+    const [staffSnapshot, rosterSnapshot] = await Promise.all([
+      getDocs(collection(db, 'staff')),
+      getDocs(collection(db, 'roster')),
+    ]);
+
+    return evaluateSetupChecklist(
+      participants,
+      branding,
+      staffSnapshot.docs.length,
+      rosterSnapshot.docs.length
+    );
+  } catch (error) {
+    console.error('Error calculating setup checklist: ', error);
+    return evaluateSetupChecklist(participants, branding, 0, 0);
+  }
+};
+
+export const getAnomalySignals = async () => {
+  try {
+    const shiftsSnapshot = await getDocs(collection(db, 'shifts'));
+    const shifts = shiftsSnapshot.docs.map((snapshot) => snapshot.data());
+    return detectAnomalies(shifts as any[]);
+  } catch (error) {
+    console.error('Error calculating anomalies: ', error);
     return [];
   }
 };

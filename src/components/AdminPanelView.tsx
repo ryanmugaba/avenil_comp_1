@@ -30,6 +30,13 @@ import { saveBranding } from '../services/db';
 import { AdminSetupChecklist } from './AdminSetupChecklist';
 import { SCHADSCalculator } from './SCHADSCalculator';
 
+const createId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return Math.random().toString(36).slice(2, 11);
+};
+
 const DEFAULT_ACTIVITIES = [
   'Active and Engaged in Activity',
   'Resting in Room',
@@ -74,7 +81,7 @@ function ParticipantModal({ participant, onClose, onSave }: ParticipantModalProp
     if (newTask.name) {
       setFormData(prev => ({
         ...prev,
-        tasks: [...(prev.tasks || []), { ...newTask, id: Math.random().toString(36).substr(2, 9) } as Task]
+        tasks: [...(prev.tasks || []), { ...newTask, id: createId() } as Task]
       }));
       setNewTask({ name: '', time: '08:00', type: 'custom', status: 'pending' });
     }
