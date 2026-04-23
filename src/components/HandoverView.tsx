@@ -48,7 +48,7 @@ export function HandoverView({ summary, participant, onCancel, onSubmit }: Hando
           shiftData: {
             summary,
             participant: {
-              name: participant.id, // Participant object doesn't have name in types? It's just ID in constants.
+              name: participant.name,
               goals: participant.goals,
             },
             additionalObservations,

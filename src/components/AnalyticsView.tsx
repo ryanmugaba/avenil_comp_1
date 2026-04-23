@@ -26,6 +26,16 @@ import {
 } from 'lucide-react';
 import { getProviderAnalytics } from '../services/db';
 
+interface AnalyticsPayload {
+  noteCompletion: number;
+  handoverCompletion: number;
+  medAccuracy: number;
+  iddsiCompliance: number;
+  incidentResolutionDays: number;
+  trend: Array<{ month: string; score: number }>;
+  anomalies?: Array<{ id: string; severity: 'low' | 'medium' | 'high'; title: string; summary: string }>;
+}
+
 interface MetricCardProps {
   title: string;
   providerValue: number;
@@ -119,9 +129,15 @@ export function AnalyticsView() {
 
   useEffect(() => {
     const fetchAnalytics = async () => {
-      const result = await getProviderAnalytics();
-      setData(result);
-      setLoading(false);
+      try {
+        const result = await getProviderAnalytics();
+        setData(result);
+      } catch (error) {
+        console.error('Failed to load analytics', error);
+        setData(null);
+      } finally {
+        setLoading(false);
+      }
     };
     fetchAnalytics();
   }, []);
@@ -155,6 +171,7 @@ export function AnalyticsView() {
     { name: 'Meds', provider: data.medAccuracy, platform: PLATFORM_AVGS.medAccuracy },
     { name: 'IDDSI', provider: data.iddsiCompliance, platform: PLATFORM_AVGS.iddsiCompliance },
   ];
+  const anomalyCount = Array.isArray(data.anomalies) ? data.anomalies.length : 0;
 
   return (
     <div className="space-y-8 pb-20">
@@ -214,7 +231,9 @@ export function AnalyticsView() {
            </div>
            
            <p className="text-xs font-bold text-white/60 leading-relaxed mt-6">
-             Your current performance puts you in the top 5% of providers for compliance accuracy. You are fully prepared for NDIS Quality & Safeguards audits.
+             {anomalyCount > 0
+               ? `${anomalyCount} anomaly signal${anomalyCount > 1 ? 's' : ''} detected across recent shifts. Prioritize remediation before audit export.`
+               : 'No active anomaly signals detected. Current data indicates strong operational consistency.'}
            </p>
 
            <button className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest mt-8 bg-white/10 hover:bg-white/20 px-4 py-2 self-start rounded-lg transition-all">

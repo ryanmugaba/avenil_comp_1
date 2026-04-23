@@ -1,83 +1,25 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  ChevronDown, 
   Clock, 
-  CheckCircle2, 
-  Circle, 
-  AlertCircle, 
-  User as UserIcon, 
-  Activity, 
-  LogOut,
-  BookOpen,
-  ArrowRight,
-  Plus,
-  Pill,
   X,
-  History,
-  ClipboardCheck,
-  Ban,
-  Coffee,
-  GlassWater,
-  CupSoda,
-  UtensilsCrossed,
-  ChefHat,
-  Droplets,
-  ArrowRightLeft,
-  Bath,
-  Stethoscope,
-  ChevronRight,
-  Zap,
-  ShieldAlert,
-  FileText,
-  UserCheck,
-  ClipboardList,
-  LayoutDashboard,
-  LogOut as SignOutIcon,
-  Sparkles,
-  Download,
-  Copy,
-  ArrowUpRight,
-  ShieldCheck,
-  Users,
-  Home,
-  Check,
-  MessageCircle,
-  Mic,
-  Send,
   HelpCircle,
-  Camera,
-  Calendar,
-  DollarSign,
-  Newspaper,
-  Palette,
-  TrendingUp,
-  BarChart3,
-  Target,
-  Calculator,
-  Link,
-  Share2,
-  Shield,
-  Search,
-  MapPin,
-  Bell,
-  Languages
+  Send,
+  ShieldCheck,
+  ArrowRight,
+  MessageCircle,
 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
-import { PARTICIPANTS, BGL_SLIDING_SCALE, TODD_MEAL_PLAN, MOCK_NEWS } from './constants';
+import { PARTICIPANTS } from './constants';
 import { 
   Task, 
-  TaskStatus, 
   PRNLog, 
   Medication, 
-  Meal, 
   ContinenceEntry, 
   TransferEntry, 
   BehaviourLog, 
   ShiftSummary,
   UserRole,
   BrandingConfig,
-  Incident,
   HourlyActivity,
   UserProfile,
   AppSettings,
@@ -91,7 +33,7 @@ import {
   getStaffRole, 
   getBranding, 
   saveIncident, 
-  getWorkerStats,
+  getSetupChecklistStatus,
   getUserProfile,
   saveUserProfile,
   getAppSettings,
@@ -116,7 +58,6 @@ import { OutcomesView } from './components/OutcomesView';
 import { AdminPanelView } from './components/AdminPanelView';
 import { IncidentWizard } from './components/IncidentWizard';
 import { ClockInModal } from './components/ClockInModal';
-import { HourlyActivityLog } from './components/HourlyActivityLog';
 import { SettingsView } from './components/SettingsView';
 import { ProfileView } from './components/ProfileView';
 import { LandingView } from './components/LandingView';
@@ -134,7 +75,7 @@ import {
   SecurityView,
   AboutView
 } from './components/MobileViews';
-import { analyzeFoodTexture, getCareGuidance, summarizeClinicalDocument, generateProgressNote } from './services/ai';
+import { analyzeFoodTexture, getCareGuidance, summarizeClinicalDocument } from './services/ai';
 import { PremiumShiftView, LastShiftPanelPremium } from './components/PremiumShiftView';
 import { 
   PRNLogging, 
@@ -147,10 +88,6 @@ import {
   MealDetail
 } from './components/ShiftModals';
 import { HandoverView } from './components/HandoverView';
-import { SignaturePad } from './components/SignaturePad';
-import { Skeleton, DashboardSkeleton } from './components/Skeleton';
-import { SelfieCapture } from './components/SelfieCapture';
-import { AdminSetupChecklist } from './components/AdminSetupChecklist';
 
 const DEFAULT_ACTIVITIES = [
   'Active and Engaged in Activity',
@@ -166,6 +103,7 @@ const DEFAULT_ACTIVITIES = [
 ];
 
 export default function App() {
+  const defaultParticipant = PARTICIPANTS[0];
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [userRole, setUserRole] = useState<UserRole>('Support Worker');
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -200,8 +138,8 @@ export default function App() {
     return `${r}, ${g}, ${b}`;
   };
 
-  const [selectedParticipantId, setSelectedParticipantId] = useState(PARTICIPANTS[0].id);
-  const [tasks, setTasks] = useState<Task[]>(PARTICIPANTS[0].tasks);
+  const [selectedParticipantId, setSelectedParticipantId] = useState(defaultParticipant?.id || '');
+  const [tasks, setTasks] = useState<Task[]>(defaultParticipant?.tasks || []);
   const [prnLogs, setPrnLogs] = useState<PRNLog[]>([]);
   const [fluidTotal, setFluidTotal] = useState(0);
   const [continenceLogs, setContinenceLogs] = useState<ContinenceEntry[]>([]);
@@ -238,6 +176,17 @@ export default function App() {
   const [clockInLocation, setClockInLocation] = useState<{ lat: number, lng: number } | null>(null);
 
   const [mockMode, setMockMode] = useState(false);
+
+  const parseIddsiLevel = (level: string) => {
+    const match = level.match(/(\d+)/);
+    return match ? parseInt(match[1], 10) : 0;
+  };
+
+  const persistActiveShift = async (updates: Partial<ShiftSummary> & Record<string, any>) => {
+    if (activeShiftId && !mockMode) {
+      await updateActiveShift(activeShiftId, updates);
+    }
+  };
 
   const handleLogout = async () => {
     if (mockMode) {
@@ -361,8 +310,6 @@ export default function App() {
     participants.find(p => p.id === selectedParticipantId) || participants[0]
   , [selectedParticipantId, participants]);
 
-  const unreadNewsCount = useMemo(() => MOCK_NEWS.filter(n => !n.isRead).length, []);
-
   const handleUpdateProfilePhoto = async (photo: string) => {
     if (!user) return;
     const updatedProfile = { ...userProfile!, photoUrl: photo };
@@ -469,19 +416,19 @@ export default function App() {
   const compileHandover = (): ShiftSummary => {
     const meds = tasks
       .filter(t => t.type === 'medication' && t.status === 'completed')
-      .map(t => `${t.title} (${t.administeredAt || 'Administered'})`);
+      .map(t => `${t.name} (${t.administeredAt || 'Administered'})`);
     
     const bgls = tasks
       .filter(t => t.type === 'bgl' && t.status === 'completed')
-      .map(t => `${t.title}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
+      .map(t => `${t.name}: ${t.bglValue || 'N/A'} mmol/L, Dose: ${t.insulinDose || 'None'}`);
 
     const pc = tasks
       .filter(t => t.type === 'personal_care' && t.status === 'completed')
-      .map(t => t.title);
+      .map(t => t.name);
 
     const meals = tasks
       .filter(t => t.type === 'meal' && t.status === 'completed')
-      .map(t => `${t.title}${t.notes ? ` (${t.notes})` : ''}`);
+      .map(t => `${t.name}${t.notes ? ` (${t.notes})` : ''}`);
 
     const startTime = new Date(shiftStart);
     const endTime = new Date(shiftEnd);
@@ -537,6 +484,7 @@ export default function App() {
         userProfile?.fullName || user.displayName || 'Staff',
         selectedParticipantId,
         participant.name,
+        participant.tasks || [],
         location,
         selfie
       );
@@ -585,27 +533,33 @@ export default function App() {
   const activityOptions = branding.features?.activityOptions || DEFAULT_ACTIVITIES;
 
   const handleVoiceLog = async (category: string, text: string) => {
-    // Add appropriate log based on category
     if (category.toLowerCase().includes('behaviour')) {
       const log: BehaviourLog = {
-        id: Math.random().toString(),
+        id: Math.random().toString(36).slice(2, 11),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'Voice Noted',
+        antecedent: 'Voice entry',
         description: text,
+        consequence: 'Logged via voice assist',
+        duration: 'Under 1 minute',
         intensity: 'Low',
-        restrictiveUsed: false
+        restrictivePracticeUsed: false
       };
-      setBehaviourLogs(prev => [log, ...prev]);
-    } else {
-      // Add as a general notes or something later, or as a timeline transfer log
-      const log: TransferLog = {
-        id: Math.random().toString(),
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        type: 'Voice Log',
-        method: text
-      };
-      setTransferLogs(prev => [log, ...prev]);
+      const updated = [log, ...behaviourLogs];
+      setBehaviourLogs(updated);
+      if (activeShiftId) await updateActiveShift(activeShiftId, { behaviours: updated });
+      return;
     }
+
+    const log: TransferEntry = {
+      id: Math.random().toString(36).slice(2, 11),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      type: 'Voice Log',
+      method: text
+    };
+    const updated = [log, ...transferLogs];
+    setTransferLogs(updated);
+    if (activeShiftId) await updateActiveShift(activeShiftId, { transfers: updated });
   };
 
   const submitShift = async (summary: ShiftSummary) => {
@@ -625,7 +579,7 @@ export default function App() {
     setActiveShiftId(null);
     setClockInSelfie(null);
     setClockInLocation(null);
-    setTasks(PARTICIPANTS.find(p => p.id === selectedParticipantId)?.tasks || []);
+    setTasks(participant.tasks || []);
     setPrnLogs([]);
     setFluidTotal(0);
     setContinenceLogs([]);
@@ -634,11 +588,16 @@ export default function App() {
     setHourlyActivities([]);
   };
 
-  const handleParticipantChange = (id: string) => {
+  const handleParticipantChange = async (id: string) => {
     setSelectedParticipantId(id);
-    const newParticipant = PARTICIPANTS.find(p => p.id === id);
+    const newParticipant = participants.find(p => p.id === id);
     if (newParticipant) {
       setTasks(newParticipant.tasks);
+      await persistActiveShift({
+        participantId: id,
+        participantName: newParticipant.name,
+        tasks: newParticipant.tasks,
+      });
     }
   };
 
@@ -663,7 +622,7 @@ export default function App() {
           setShowPersonalCareModal(taskId);
           return t;
         }
-        const newStatus: TaskStatus = t.status === 'pending' ? 'completed' : 'pending';
+        const newStatus = t.status === 'pending' ? 'completed' : 'pending';
         return { ...t, status: newStatus };
       }
       return t;
@@ -1049,7 +1008,7 @@ export default function App() {
       userRole={userRole}
       branding={branding}
       onLogout={handleLogout}
-      participants={PARTICIPANTS}
+      participants={participants}
       selectedParticipantId={selectedParticipantId}
       onParticipantChange={handleParticipantChange}
       isClockedIn={isClockedIn}
@@ -1091,7 +1050,7 @@ export default function App() {
           <BrandingSettings config={branding} onUpdate={setBranding} />
         ) : currentView === 'admin-portal' ? (
           <AdminPortalView 
-            participants={PARTICIPANTS}
+            participants={participants}
             onAddParticipant={() => alert("Add participant protocol triggered - opening setup wizard...")}
             onManageParticipant={(id) => alert(`Managing participant profile: ${id}`)}
             onAllocateShift={() => alert("Shift allocation interface triggered")}
@@ -1489,7 +1448,7 @@ export default function App() {
       <AnimatePresence>
         {showIncidentWizard && (
           <IncidentWizard 
-            participants={PARTICIPANTS}
+            participants={participants}
             currentWorker={{ email: user?.email || '', name: user?.displayName || user?.email || 'Unknown Worker' }}
             onClose={() => setShowIncidentWizard(false)}
             onSubmit={async (incident) => {

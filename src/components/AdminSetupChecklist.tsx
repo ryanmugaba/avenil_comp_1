@@ -2,30 +2,28 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Check, Flag, ChevronRight, User, Pill, Activity, Utensils, BookOpen, Clock, Users } from 'lucide-react';
 import { Participant, BrandingConfig } from '../types';
+import { evaluateSetupChecklist } from '../services/logic';
 
 interface AdminSetupChecklistProps {
   participants: Participant[];
   branding: BrandingConfig;
   onNavigate: (view: string) => void;
+  setupStatus?: ReturnType<typeof evaluateSetupChecklist>;
 }
 
-export function AdminSetupChecklist({ participants, branding, onNavigate }: AdminSetupChecklistProps) {
-  const checkParticipantProfiles = () => participants.length > 0 && participants.every(p => p.name && p.iddsiLevel && p.dietaryRequirements);
-  const checkMedications = () => participants.some(p => p.tasks.some(t => t.type === 'medication'));
-  const checkBGLScale = () => participants.some(p => p.bglScale && p.bglScale.length > 0);
-  const checkMealPlans = () => participants.some(p => p.mealPlan && Object.keys(p.mealPlan).length > 0);
-  const checkCareProtocols = () => participants.some(p => p.protocols && p.protocols.length > 0);
-  const checkActivityOptions = () => (branding.features?.activityOptions?.length || 0) > 0;
-  const checkStaffRoster = () => true; // Simulated for now or we could pass staff list
+export function AdminSetupChecklist({ participants, branding, onNavigate, setupStatus }: AdminSetupChecklistProps) {
+  // Staff/roster values are enriched by dashboard-level snapshot logic;
+  // local fallback remains participant/config-driven for fast rendering.
+  const status = setupStatus || evaluateSetupChecklist(participants, branding, 0, 0);
 
   const items = [
-    { id: 'profiles', label: 'Participant Profiles', icon: User, completed: checkParticipantProfiles(), view: 'care' },
-    { id: 'medications', label: 'Medication Schedules', icon: Pill, completed: checkMedications(), view: 'care' },
-    { id: 'bgl', label: 'BGL Sliding Scale', icon: Activity, completed: checkBGLScale(), view: 'care' },
-    { id: 'meals', label: 'Meal Plans', icon: Utensils, completed: checkMealPlans(), view: 'care' },
-    { id: 'protocols', label: 'Care Protocols', icon: BookOpen, completed: checkCareProtocols(), view: 'care' },
-    { id: 'activities', label: 'Hourly Activity Options', icon: Clock, completed: checkActivityOptions(), view: 'admin-panel' },
-    { id: 'roster', label: 'Staff Roster', icon: Users, completed: checkStaffRoster(), view: 'roster' },
+    { id: 'profiles', label: 'Participant Profiles', icon: User, completed: status.participantProfiles, view: 'care' },
+    { id: 'medications', label: 'Medication Schedules', icon: Pill, completed: status.medicationSchedules, view: 'care' },
+    { id: 'bgl', label: 'BGL Sliding Scale', icon: Activity, completed: status.bglSlidingScale, view: 'care' },
+    { id: 'meals', label: 'Meal Plans', icon: Utensils, completed: status.mealPlans, view: 'care' },
+    { id: 'protocols', label: 'Care Protocols', icon: BookOpen, completed: status.careProtocols, view: 'care' },
+    { id: 'activities', label: 'Hourly Activity Options', icon: Clock, completed: status.hourlyActivityOptions, view: 'admin-panel' },
+    { id: 'roster', label: 'Staff Roster', icon: Users, completed: status.staffRoster, view: 'roster' },
   ];
 
   const completedCount = items.filter(i => i.completed).length;

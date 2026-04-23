@@ -252,6 +252,7 @@ export function BehaviourLogForm({ onClose, onLog }: { onClose: () => void, onLo
   const types = ['Verbal Aggression', 'Physical Aggression', 'Self-Harm', 'Property Damage', 'Absconding', 'Refusal', 'Agitation', 'Other'];
   const durations = ['Under 1 minute', '1-5 minutes', '5-15 minutes', '15-30 minutes', 'Over 30 minutes'];
   const intensities: ('Low' | 'Medium' | 'High')[] = ['Low', 'Medium', 'High'];
+  const canSubmit = Boolean(type && antecedent.trim() && description.trim() && consequence.trim());
 
   return (
     <div className="space-y-8 max-h-[85vh] overflow-y-auto pr-4 custom-scrollbar">
@@ -367,6 +368,27 @@ export function BehaviourLogForm({ onClose, onLog }: { onClose: () => void, onLo
           </div>
         </label>
       </div>
+
+      <button 
+        onClick={() =>
+          onLog({
+            time,
+            type,
+            antecedent: antecedent.trim(),
+            description: description.trim(),
+            consequence: consequence.trim(),
+            duration,
+            intensity,
+            restrictivePracticeUsed: restrictiveUsed,
+          })
+        }
+        disabled={!canSubmit}
+        className={`w-full py-6 rounded-3xl font-black uppercase tracking-widest transition-all text-sm flex items-center justify-center gap-3 shadow-2xl ${
+          canSubmit ? 'bg-navy text-white hover:bg-gold hover:text-navy shadow-navy/20' : 'bg-navy/5 text-navy/10 cursor-not-allowed'
+        }`}
+      >
+        <ShieldAlert className={`w-5 h-5 ${canSubmit ? 'text-gold' : 'text-navy/10'}`} /> SUBMIT BEHAVIOUR ENTRY
+      </button>
 
     </div>
   );

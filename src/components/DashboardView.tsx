@@ -17,6 +17,8 @@ import {
   TrendingUp,
   X
 } from 'lucide-react';
+import { getAllIncidents, getWorkerStats, getComplianceSnapshot } from '../services/db';
+import { Incident, Participant, BrandingConfig } from '../types';
 
 interface ComplianceMetric {
   id: string;
@@ -29,107 +31,17 @@ interface ComplianceMetric {
   details: { label: string; value: string | number }[];
 }
 
-const METRICS: ComplianceMetric[] = [
-  {
-    id: 'worker-screening',
-    title: 'Worker Screening Checks',
-    icon: UserCheck,
-    value: '92%',
-    status: 'green',
-    description: '34 valid, 3 expiring within 30 days',
-    details: [
-      { label: 'Total Active Workers', value: 37 },
-      { label: 'Valid Clearances', value: 34 },
-      { label: 'Expiring (30d)', value: 3 },
-      { label: 'Last Audit Date', value: '2026-04-15' }
-    ]
-  },
-  {
-    id: 'progress-notes',
-    title: 'Progress Notes Compliance',
-    icon: FileText,
-    value: '88%',
-    status: 'green',
-    description: 'Shifts with audit-ready notes (last 30d)',
-    details: [
-      { label: 'Total Shifts', value: 240 },
-      { label: 'Completed Notes', value: 211 },
-      { label: 'Missing/Incomplete', value: 29 }
-    ]
-  },
-  {
-    id: 'service-agreements',
-    title: 'Service Agreements',
-    icon: ClipboardCheck,
-    value: '75%',
-    status: 'amber',
-    description: '9/12 participants have signed agreements',
-    details: [
-      { label: 'Active Participants', value: 12 },
-      { label: 'Signed Agreements', value: 9 },
-      { label: 'Pending Signature', value: 3 },
-      { label: 'Draft Mode', value: 0 }
-    ]
-  },
-  {
-    id: 'incident-reports',
-    title: 'Incident Reports',
-    icon: ShieldAlert,
-    value: '2 Open',
-    status: 'red',
-    description: 'Action required on critical incidents',
-    actionRequired: 'Complete root cause analysis and sign-off for Incident #442 and #445.',
-    details: [
-      { label: 'Open Incidents', value: 2 },
-      { label: 'Resolved (Last 30d)', value: 8 },
-      { label: 'Average Response Time', value: '4.2 hrs' }
-    ]
-  },
-  {
-    id: 'medication-logs',
-    title: 'Medication Logs',
-    icon: Pill,
-    value: '99.2%',
-    status: 'green',
-    description: 'Confirmed administration rate',
-    details: [
-      { label: 'Scheduled Doses', value: 1450 },
-      { label: 'Administered', value: 1438 },
-      { label: 'Declined/Missed', value: 12 }
-    ]
-  },
-  {
-    id: 'iddsi-compliance',
-    title: 'IDDSI Compliance',
-    icon: UtensilsCrossed,
-    value: '45%',
-    status: 'red',
-    description: 'Low rate of texture verification photos',
-    actionRequired: 'Ensure all food-handling staff are capturing IDDSI verification photos for every meal.',
-    details: [
-      { label: 'Meals Served', value: 420 },
-      { label: 'Verified with Photo', value: 189 },
-      { label: 'Missed Photos', value: 231 }
-    ]
-  },
-  {
-    id: 'shift-handovers',
-    title: 'Shift Handovers',
-    icon: ArrowRightLeft,
-    value: '94%',
-    status: 'green',
-    description: 'Handovers completed at shift end',
-    details: [
-      { label: 'Total Shifts', value: 240 },
-      { label: 'Digital Handovers', value: 226 },
-      { label: 'Oral Only/Incomplete', value: 14 }
-    ]
-  }
-];
-
-import { getAllIncidents, getWorkerStats } from '../services/db';
-import { Incident, Participant, BrandingConfig } from '../types';
 import { AdminSetupChecklist } from './AdminSetupChecklist';
+
+const METRIC_META: Record<string, { title: string; icon: any }> = {
+  'worker-screening': { title: 'Worker Screening Checks', icon: UserCheck },
+  'progress-notes': { title: 'Progress Notes Compliance', icon: FileText },
+  'service-agreements': { title: 'Service Agreements', icon: ClipboardCheck },
+  'incident-reports': { title: 'Incident Reports', icon: ShieldAlert },
+  'medication-logs': { title: 'Medication Logs', icon: Pill },
+  'iddsi-compliance': { title: 'IDDSI Compliance', icon: UtensilsCrossed },
+  'shift-handovers': { title: 'Shift Handovers', icon: ArrowRightLeft },
+};
 
 export function DashboardView({ 
   onSelectView, 
@@ -143,17 +55,46 @@ export function DashboardView({
   const [selectedMetric, setSelectedMetric] = useState<ComplianceMetric | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [workerStats, setWorkerStats] = useState<any[]>([]);
+  const [metrics, setMetrics] = useState<ComplianceMetric[]>([]);
+  const [aggregateScore, setAggregateScore] = useState(0);
+  const [trendDelta, setTrendDelta] = useState(0);
+  const [setupStatus, setSetupStatus] = useState<{
+    participantProfiles: boolean;
+    medicationSchedules: boolean;
+    bglSlidingScale: boolean;
+    mealPlans: boolean;
+    careProtocols: boolean;
+    hourlyActivityOptions: boolean;
+    staffRoster: boolean;
+  } | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
   React.useEffect(() => {
     const loadData = async () => {
       try {
-        const [incData, statsData] = await Promise.all([
+        const [incData, statsData, compliance] = await Promise.all([
           getAllIncidents(),
-          getWorkerStats()
+          getWorkerStats(),
+          getComplianceSnapshot(participants, branding)
         ]);
         setIncidents(incData);
         setWorkerStats(statsData);
+        if (compliance) {
+          setAggregateScore(compliance.aggregateScore);
+          setTrendDelta(compliance.trendDelta);
+          setSetupStatus(compliance.setup);
+          const mappedMetrics: ComplianceMetric[] = compliance.metrics.map((metric) => ({
+            ...metric,
+            title: METRIC_META[metric.id]?.title || metric.id,
+            icon: METRIC_META[metric.id]?.icon || AlertCircle,
+          }));
+          setMetrics(mappedMetrics);
+        } else {
+          setAggregateScore(0);
+          setTrendDelta(0);
+          setSetupStatus(undefined);
+          setMetrics([]);
+        }
       } catch (err) {
         console.error('Error loading data', err);
       } finally {
@@ -161,9 +102,7 @@ export function DashboardView({
       }
     };
     loadData();
-  }, []);
-
-  const aggregateScore = 82;
+  }, [participants, branding]);
 
   const getScoreColor = (score: number) => {
     if (score >= 80) return 'text-green-500';
@@ -186,6 +125,7 @@ export function DashboardView({
       <AdminSetupChecklist 
         participants={participants} 
         branding={branding} 
+        setupStatus={setupStatus}
         onNavigate={onSelectView} 
       />
 
@@ -226,10 +166,17 @@ export function DashboardView({
         <motion.div 
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-8 bg-green-50 text-green-700 px-4 py-2 rounded-full border border-green-100 flex items-center gap-2"
+          className={`mt-8 px-4 py-2 rounded-full border flex items-center gap-2 ${
+            trendDelta >= 0
+              ? 'bg-green-50 text-green-700 border-green-100'
+              : 'bg-red-50 text-red-600 border-red-100'
+          }`}
         >
           <TrendingUp className="w-4 h-4" />
-          <span className="text-xs font-bold uppercase tracking-tight">+4.2% Growth from last month</span>
+          <span className="text-xs font-bold uppercase tracking-tight">
+            {trendDelta >= 0 ? '+' : ''}
+            {trendDelta.toFixed(1)}% from last month
+          </span>
         </motion.div>
       </div>
 
@@ -255,7 +202,7 @@ export function DashboardView({
            </div>
         </motion.div>
 
-        {METRICS.map((metric, idx) => (
+        {metrics.map((metric, idx) => (
           <motion.div
             key={metric.id}
             initial={{ opacity: 0, scale: 0.95 }}
